@@ -1,0 +1,203 @@
+using System.Collections.Generic;
+using System.Linq;
+using SturgeonGame.Core;
+using UnityEngine;
+
+namespace SturgeonGame
+{
+    /// <summary>맵을 씬에 배치한다. 칸 (행 r, 열 c) → 월드 (c + 0.5, 행수 − 1 − r + 0.5), 1칸 = 1유닛.
+    /// 맵에 images + tileset이 있으면 칸마다 생성기가 고른 그림을 그대로 놓는다(웹 편집기의 "이미지 저장"과 같은 그림).</summary>
+    public sealed class LevelView : MonoBehaviour
+    {
+        public const int OrderTiles = 0, OrderMarkers = 10, OrderPath = 20, OrderTrail = 21, OrderPlayer = 30;
+
+        public Level Level { get; private set; }
+        public bool UsesPictures { get; private set; }
+        public Transform Player { get; private set; }
+
+        SpriteRenderer[,] cells;
+        readonly List<GameObject> markers = new List<GameObject>();
+        Transform pathRoot, trailRoot, tileRoot;
+        List<Sprite> pictures;
+        readonly List<Texture2D> pictureTextures = new List<Texture2D>();
+        int airPicture = -1;
+        Material material;
+
+        public IReadOnlyList<Texture2D> PictureTextures => pictureTextures;
+
+        public static Vector3 CellCenter(Level level, Cell cell) => new Vector3(cell.C + 0.5f, level.Rows - 1 - cell.R + 0.5f, 0);
+
+        public void Build(Level level, bool showMarkers)
+        {
+            Clear();
+            Level = level;
+            material = SpriteMaterial();
+            tileRoot = Child("Tiles");
+            pathRoot = Child("Generator path");
+            trailRoot = Child("Trail");
+
+            UsesPictures = false;
+            pictures = null;
+            pictureTextures.Clear();
+            if (level.HasPictures)
+            {
+                try
+                {
+                    pictures = TileArt.TilesetSprites(level, pictureTextures);
+                    UsesPictures = true;
+                }
+                catch (System.Exception err)
+                {
+                    Debug.LogWarning($"tileset을 읽지 못해 단색 블록으로 그립니다: {err.Message}");
+                }
+            }
+            if (UsesPictures)
+            {
+                // 밟은 적 자리를 채울 하늘 그림: 빈 칸('-')에 가장 많이 쓰인 그림
+                var counts = new Dictionary<int, int>();
+                for (int r = 0; r < level.Rows; r++)
+                    for (int c = 0; c < level.Cols; c++)
+                        if (level.Texts[r, c] == Tiles.Empty)
+                        {
+                            counts.TryGetValue(level.Images[r, c], out int n);
+                            counts[level.Images[r, c]] = n + 1;
+                        }
+                airPicture = counts.Count == 0 ? -1 : counts.OrderByDescending(pair => pair.Value).First().Key;
+            }
+
+            cells = new SpriteRenderer[level.Rows, level.Cols];
+            for (int r = 0; r < level.Rows; r++)
+                for (int c = 0; c < level.Cols; c++)
+                {
+                    var cell = new Cell(r, c);
+                    var renderer = NewSprite(tileRoot, $"{r},{c} {level.Texts[r, c]}", CellCenter(level, cell), OrderTiles);
+                    cells[r, c] = renderer;
+                    SetCellSprite(cell, level.Texts[r, c]);
+                }
+
+            // 시작과 끝 표시. 생성기 그림에는 시작과 끝이 하늘로 칠해져 있어서(웹도 깃발을 덧그린다) 따로 올린다
+            AddMarker(level.FindStart(), '{');
+            AddMarker(level.FindGoal(), '}');
+            SetMarkersVisible(showMarkers);
+
+            var player = new GameObject("Player");
+            player.transform.SetParent(transform, false);
+            var playerRenderer = player.AddComponent<SpriteRenderer>();
+            playerRenderer.sprite = TileArt.Player();
+            playerRenderer.sortingOrder = OrderPlayer;
+            if (material != null) playerRenderer.sharedMaterial = material;
+            Player = player.transform;
+            Player.localPosition = CellCenter(level, level.FindStart());
+        }
+
+        void SetCellSprite(Cell cell, char text)
+        {
+            var renderer = cells[cell.R, cell.C];
+            if (UsesPictures)
+            {
+                int index = Level.Images[cell.R, cell.C];
+                renderer.sprite = index >= 0 && index < pictures.Count ? pictures[index] : null;
+            }
+            else
+            {
+                renderer.sprite = TileArt.Fallback(text, Level.KindOf(text));
+            }
+        }
+
+        /// <summary>밟은 적, 먹은 동전 자리를 빈 칸으로 바꿔 그린다.</summary>
+        public void ClearCell(Cell cell)
+        {
+            if (!Level.InBounds(cell.R, cell.C)) return;
+            var renderer = cells[cell.R, cell.C];
+            if (!UsesPictures) { renderer.sprite = null; return; }
+            // 바로 위 칸이 빈 칸이면 그 그림(하늘이 이어지게), 아니면 가장 흔한 하늘 그림
+            int index = cell.R > 0 && Level.Texts[cell.R - 1, cell.C] == Tiles.Empty ? Level.Images[cell.R - 1, cell.C] : airPicture;
+            renderer.sprite = index >= 0 && index < pictures.Count ? pictures[index] : null;
+        }
+
+        public void SetPlayer(Cell cell) => Player.localPosition = CellCenter(Level, cell);
+
+        public void SetPlayerVisible(bool visible) => Player.gameObject.SetActive(visible);
+
+        public void SetMarkersVisible(bool visible)
+        {
+            foreach (var marker in markers) marker.SetActive(visible);
+        }
+
+        public void ShowGeneratorPath(IList<Cell> path, bool visible)
+        {
+            ClearChildren(pathRoot);
+            if (!visible || path == null) return;
+            foreach (var cell in path)
+            {
+                var dot = NewSprite(pathRoot, "path", CellCenter(Level, cell), OrderPath);
+                dot.sprite = TileArt.Dot();
+                dot.color = new Color(0.17f, 0.56f, 0.48f, 0.85f);
+                dot.transform.localScale = Vector3.one * 0.35f;
+            }
+        }
+
+        public void ClearTrail() => ClearChildren(trailRoot);
+
+        public void AddTrail(Cell cell, Color color)
+        {
+            var dot = NewSprite(trailRoot, "trail", CellCenter(Level, cell), OrderTrail);
+            dot.sprite = TileArt.Dot();
+            dot.color = color;
+            dot.transform.localScale = Vector3.one * 0.2f;
+        }
+
+        public void SetTrailVisible(bool visible) => trailRoot.gameObject.SetActive(visible);
+
+        void AddMarker(Cell cell, char text)
+        {
+            var renderer = NewSprite(transform, text == '{' ? "Start" : "Goal", CellCenter(Level, cell), OrderMarkers);
+            renderer.sprite = TileArt.Fallback(text, Level.KindOf(text));
+            markers.Add(renderer.gameObject);
+        }
+
+        SpriteRenderer NewSprite(Transform parent, string name, Vector3 position, int order)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = position;
+            var renderer = go.AddComponent<SpriteRenderer>();
+            renderer.sortingOrder = order;
+            if (material != null) renderer.sharedMaterial = material;
+            return renderer;
+        }
+
+        Transform Child(string name)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            return go.transform;
+        }
+
+        static void ClearChildren(Transform parent)
+        {
+            if (parent == null) return;
+            for (int i = parent.childCount - 1; i >= 0; i--) Destroy(parent.GetChild(i).gameObject);
+        }
+
+        public void Clear()
+        {
+            for (int i = transform.childCount - 1; i >= 0; i--) Destroy(transform.GetChild(i).gameObject);
+            markers.Clear();
+            foreach (var texture in pictureTextures) if (texture != null) Destroy(texture);
+            pictureTextures.Clear();
+            cells = null;
+        }
+
+        static Material spriteMaterial;
+
+        /// <summary>조명 영향 없이 그림 색을 그대로 내는 URP 2D 스프라이트 재질. 못 찾으면 null(기본 재질 사용).</summary>
+        public static Material SpriteMaterial()
+        {
+            if (spriteMaterial != null) return spriteMaterial;
+            var shader = Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default") ?? Shader.Find("Sprites/Default");
+            if (shader != null) spriteMaterial = new Material(shader) { name = "Sturgeon Sprite Unlit" };
+            return spriteMaterial;
+        }
+    }
+}

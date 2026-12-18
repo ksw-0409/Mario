@@ -136,3 +136,8 @@ crashlytics-build.properties
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Sturgeon validation game: local outputs (exported maps may contain sample art)
+/[Vv]alidation[Rr]esults/
+/SturgeonMaps/
+/Tools/
