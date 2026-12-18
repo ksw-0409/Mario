@@ -541,13 +541,13 @@ namespace SturgeonGame
         void FollowCamera(bool snap)
         {
             if (cam == null || level == null) return;
-            const float top = 3f;   // 맵 위에 안내 글이 들어갈 여백
-            cam.orthographicSize = (level.Rows + top) / 2f;
+            // 맵 높이를 화면 높이에 딱 맞춘다(위아래 여백 없음). 가로는 맵이 화면보다 넓으면 플레이어를 따라가되 맵 끝 밖은 안 보이게 멈춘다
+            cam.orthographicSize = level.Rows / 2f;
             float half = cam.orthographicSize * cam.aspect;
             float targetX = level.Cols <= half * 2 ? level.Cols / 2f : Mathf.Clamp(view.Player.position.x, half, level.Cols - half);
             var pos = cam.transform.position;
             float x = snap ? targetX : Mathf.Lerp(pos.x, targetX, 1 - Mathf.Exp(-8 * Time.deltaTime));
-            cam.transform.position = new Vector3(x, (level.Rows + top) / 2f, -10);
+            cam.transform.position = new Vector3(x, level.Rows / 2f, -10);
         }
 
         // ---- 화면 글
