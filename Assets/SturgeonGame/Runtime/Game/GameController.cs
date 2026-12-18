@@ -10,7 +10,7 @@ using UnityEngine.InputSystem;
 namespace SturgeonGame
 {
     /// <summary>Sturgeon 맵 검증용 플랫포머. 조작은 생성기의 플랫포머 이동 규칙(걷기, 낙하, 점프 궤적 2개)을 칸 단위로 그대로 따른다.
-    /// 씬에 이 컴포넌트 하나만 있으면 된다(카메라가 없으면 만든다). 메뉴 Sturgeon > 검증 씬 만들기로 씬을 만들 수 있다.</summary>
+    /// 씬에 이 컴포넌트 하나만 있으면 된다(카메라가 없으면 만든다). 검증 씬은 Assets/SturgeonGame/Scenes/SturgeonValidation.unity.</summary>
     public sealed class GameController : MonoBehaviour
     {
         /// <summary>맵 자동 배치 툴의 "게임에서 해 보기"가 처음 열 맵 파일의 전체 경로를 여기에 적는다. 한 번 읽으면 지운다.</summary>

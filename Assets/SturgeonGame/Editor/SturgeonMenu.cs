@@ -11,12 +11,12 @@ using UnityEngine.SceneManagement;
 
 namespace SturgeonGame.EditorTools
 {
-    /// <summary>메뉴 Sturgeon: 검증 씬 만들기, 폴더 일괄 검증(CSV).</summary>
+    /// <summary>메뉴 Sturgeon: 폴더 일괄 검증(CSV). 검증 씬이 없을 때 다시 만들기.</summary>
     public static class SturgeonMenu
     {
         public const string ScenePath = "Assets/SturgeonGame/Scenes/SturgeonValidation.unity";
 
-        [MenuItem("Sturgeon/검증 씬 만들기", priority = 1)]
+        /// <summary>검증 씬이 없을 때 다시 만든다(맵 배치 툴의 "게임에서 해 보기"가 부른다). 씬은 저장소에 들어 있다.</summary>
         public static void CreateScene()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
@@ -35,7 +35,7 @@ namespace SturgeonGame.EditorTools
             var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
             scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
             EditorBuildSettings.scenes = scenes.ToArray();
-            Debug.Log($"검증 씬을 만들었습니다: {ScenePath}. Play를 누르면 StreamingAssets/SturgeonMaps의 맵부터 불러옵니다.");
+            Debug.Log($"검증 씬이 없어서 다시 만들었습니다: {ScenePath}");
         }
 
         [MenuItem("Sturgeon/폴더 일괄 검증…", priority = 20)]

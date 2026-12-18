@@ -7,7 +7,7 @@ ai_sturgeon 맵 생성기가 만든 맵을 Unity에 그대로 배치하고, **�
 
 ## 처음 실행
 
-1. Unity 메뉴 **Sturgeon > 검증 씬 만들기**. `Assets/SturgeonGame/Scenes/SturgeonValidation.unity`가 만들어지고 빌드 목록 맨 앞에 들어갑니다.
+1. `Assets/SturgeonGame/Scenes/SturgeonValidation.unity` 씬을 엽니다(빌드 목록 맨 앞에 들어 있습니다).
 2. **Play**. `Assets/StreamingAssets/SturgeonMaps`의 예시 맵(생성기로 만든 글자 맵 6개)부터 불러옵니다.
 
 ## 조작
@@ -135,7 +135,7 @@ Unity.exe -batchmode -quit -projectPath C:\Myproject\Mario -executeMethod Sturge
 |---|---|
 | `Runtime/Core` | 엔진 의존 없는 C#(`noEngineReferences`): 맵 읽기, 이동 규칙, 최단 경로, 플레이어, 봇, 지표 |
 | `Runtime/Game` | Unity: 배치(`LevelView`), 게임(`GameController`), 그림(`TileArt`), 그림 검사, 기록, 배치한 맵(`PlacedMap`) |
-| `Editor` | 메뉴: 검증 씬 만들기, 폴더 일괄 검증, 명령줄 |
+| `Editor` | 메뉴: 폴더 일괄 검증, 명령줄 |
 | `Editor/MapTool` | 맵 자동 배치 툴: 서버 연결(`MapServer`), 받은 맵(`MapModel`), 씬 배치·확인(`MapPlacer`), 창(`MapToolWindow`) |
 | `Tests/Editor` | EditMode 테스트 |
 
