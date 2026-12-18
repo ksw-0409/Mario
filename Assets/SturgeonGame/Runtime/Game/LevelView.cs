@@ -9,7 +9,7 @@ namespace SturgeonGame
     /// 맵에 images + tileset이 있으면 칸마다 생성기가 고른 그림을 그대로 놓는다(웹 편집기의 "이미지 저장"과 같은 그림).</summary>
     public sealed class LevelView : MonoBehaviour
     {
-        public const int OrderTiles = 0, OrderMarkers = 10, OrderPath = 20, OrderTrail = 21, OrderPlayer = 30;
+        public const int OrderTiles = 0, OrderMarkers = 10, OrderPath = 20, OrderTrail = 21, OrderActors = 25, OrderPlayer = 30;
 
         public Level Level { get; private set; }
         public bool UsesPictures { get; private set; }
@@ -17,7 +17,8 @@ namespace SturgeonGame
 
         SpriteRenderer[,] cells;
         readonly List<GameObject> markers = new List<GameObject>();
-        Transform pathRoot, trailRoot, tileRoot;
+        Transform pathRoot, trailRoot, tileRoot, actorRoot;
+        SpriteRenderer playerRenderer;
         List<Sprite> pictures;
         readonly List<Texture2D> pictureTextures = new List<Texture2D>();
         int airPicture = -1;
@@ -35,6 +36,7 @@ namespace SturgeonGame
             tileRoot = Child("Tiles");
             pathRoot = Child("Generator path");
             trailRoot = Child("Trail");
+            actorRoot = Child("Actors");
 
             UsesPictures = false;
             pictures = null;
@@ -82,7 +84,7 @@ namespace SturgeonGame
 
             var player = new GameObject("Player");
             player.transform.SetParent(transform, false);
-            var playerRenderer = player.AddComponent<SpriteRenderer>();
+            playerRenderer = player.AddComponent<SpriteRenderer>();
             playerRenderer.sprite = TileArt.Player();
             playerRenderer.sortingOrder = OrderPlayer;
             if (material != null) playerRenderer.sharedMaterial = material;
@@ -115,7 +117,31 @@ namespace SturgeonGame
             renderer.sprite = index >= 0 && index < pictures.Count ? pictures[index] : null;
         }
 
-        public void SetPlayer(Cell cell) => Player.localPosition = CellCenter(Level, cell);
+        public void SetPlayer(Cell cell)
+        {
+            Player.localPosition = CellCenter(Level, cell);
+            if (playerRenderer != null) playerRenderer.flipX = false;
+        }
+
+        /// <summary>연속 물리 좌표(픽셀, 한 칸 16, y 아래로, 발밑 가운데)를 월드 좌표(1칸 = 1유닛, 그림 가운데)로.</summary>
+        public Vector3 PixelToWorld(float x, float y) => new Vector3(x / ArcadeSim.Tile, Level.Rows - (y + 1) / ArcadeSim.Tile + 0.5f, 0);
+
+        public void SetPlayerPixel(float x, float y, bool faceLeft)
+        {
+            Player.localPosition = PixelToWorld(x, y);
+            if (playerRenderer != null) playerRenderer.flipX = faceLeft;
+        }
+
+        /// <summary>칸에 지금 그려진 그림. 걷기 시작한 적의 그림으로 쓴다.</summary>
+        public Sprite SpriteAt(Cell cell) => cells != null && Level.InBounds(cell.R, cell.C) ? cells[cell.R, cell.C].sprite : null;
+
+        /// <summary>움직이는 적 하나를 그릴 스프라이트. Build/Clear 때 함께 지워진다.</summary>
+        public SpriteRenderer AddActor(string name, Sprite sprite)
+        {
+            var renderer = NewSprite(actorRoot, name, Vector3.zero, OrderActors);
+            renderer.sprite = sprite;
+            return renderer;
+        }
 
         public void SetPlayerVisible(bool visible) => Player.gameObject.SetActive(visible);
 

@@ -166,5 +166,62 @@ namespace SturgeonGame.Tests
             CollectionAssert.AreEqual(a.Sim.Trail, b.Sim.Trail);
             Assert.IsTrue(Bots.Noisy(level, 0, 1, false).Cleared);
         }
+
+        // ---- Mario AI 물리 조작 (ArcadeSim)
+
+        static Level FlatArcade(int cols, System.Action<char[][]> edit = null)
+        {
+            const int rows = 14;
+            var grid = Enumerable.Range(0, rows).Select(r => Enumerable.Repeat(r == rows - 1 ? 'X' : '-', cols).ToArray()).ToArray();
+            grid[rows - 2][2] = '{';
+            grid[rows - 2][cols - 2] = '}';
+            edit?.Invoke(grid);
+            return new Level(grid.Select(row => new string(row)).ToList());
+        }
+
+        [Test]
+        public void ArcadeJumpReachesFourTilesLikeSturgeonArcs()
+        {
+            var sim = new ArcadeSim(FlatArcade(40), true);
+            for (int i = 0; i < 3; i++) sim.Tick(new ArcadeInput());
+            float ground = sim.Y, top = sim.Y;
+            for (int i = 0; i < 30; i++) { sim.Tick(new ArcadeInput { Jump = true }); top = System.Math.Min(top, sim.Y); }
+            Assert.AreEqual(4.16f, (ground - top) / ArcadeSim.Tile, 0.05f);   // 끝까지 누르면 4칸 남짓(궤적 0, 1의 높이 4칸)
+            Assert.AreEqual(1, sim.Jumps);
+        }
+
+        [Test]
+        public void ArcadeWalkerHurtsAndCanBeStomped()
+        {
+            var hit = new ArcadeSim(FlatArcade(40, g => g[12][12] = 'E'), true) { ViewHalfTiles = 12 };
+            for (int i = 0; i < 300 && !hit.IsOver; i++) hit.Tick(new ArcadeInput { Right = true });
+            Assert.AreEqual(EndReason.Enemy, hit.Reason);
+
+            var stomp = new ArcadeSim(FlatArcade(40, g => g[12][12] = 'E'), true) { ViewHalfTiles = 12 };
+            for (int i = 0; i < 200 && !stomp.IsOver && stomp.Stomps == 0; i++)
+            {
+                bool near = stomp.Actors.Any(a => a.X - stomp.X > 0 && a.X - stomp.X < 30);
+                stomp.Tick(new ArcadeInput { Jump = (near && stomp.Jumps == 0) || (stomp.Jumps > 0 && !stomp.OnGround) });
+            }
+            Assert.AreEqual(1, stomp.Stomps);
+            Assert.IsFalse(stomp.IsOver);
+
+            var harmless = new ArcadeSim(FlatArcade(40, g => g[12][12] = 'E'), false);
+            for (int i = 0; i < 300 && !harmless.IsOver; i++) harmless.Tick(new ArcadeInput { Right = true });
+            Assert.AreEqual(EndReason.Goal, harmless.Reason);
+        }
+
+        [Test]
+        public void ArcadePitCoinAndItemBlock()
+        {
+            var pit = new ArcadeSim(FlatArcade(40, g => { for (int c = 8; c < 12; c++) g[13][c] = '-'; }), true);
+            for (int i = 0; i < 300 && !pit.IsOver; i++) pit.Tick(new ArcadeInput { Right = true });
+            Assert.AreEqual(EndReason.Pit, pit.Reason);
+
+            var bump = new ArcadeSim(FlatArcade(40, g => { g[9][5] = 'Q'; g[12][4] = 'o'; }), true);
+            for (int i = 0; i < 60; i++) bump.Tick(new ArcadeInput { Right = bump.X < 5 * 16 + 8, Jump = bump.X >= 5 * 16 + 4 });
+            Assert.AreEqual(1, bump.ItemHits);
+            Assert.AreEqual(1, bump.Coins);
+        }
     }
 }

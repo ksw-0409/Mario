@@ -97,6 +97,21 @@ namespace SturgeonGame
             return player;
         }
 
+        static Sprite bullet;
+
+        /// <summary>대포 총알. 오른쪽을 본다(왼쪽으로 갈 때는 flipX).</summary>
+        public static Sprite Bullet()
+        {
+            if (bullet != null) return bullet;
+            var painter = new PixelPainter(FallbackSize);
+            painter.Box("#22304f", .12f, .25f, .62f, .5f);
+            painter.Circle("#22304f", .72f, .5f, .25f);
+            painter.Box("#ffffff", .52f, .36f, .1f, .12f);
+            painter.Box("#3d5a73", .06f, .2f, .1f, .6f);
+            bullet = MakeSprite(painter.Finish(), FallbackSize);
+            return bullet;
+        }
+
         static Sprite dot;
 
         /// <summary>경로 표시용 흰 사각형. 색은 SpriteRenderer.color로 입힌다.</summary>

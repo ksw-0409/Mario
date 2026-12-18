@@ -9,7 +9,8 @@ using UnityEngine.InputSystem;
 
 namespace SturgeonGame
 {
-    /// <summary>Sturgeon 맵 검증용 플랫포머. 조작은 생성기의 플랫포머 이동 규칙(걷기, 낙하, 점프 궤적 2개)을 칸 단위로 그대로 따른다.
+    /// <summary>Sturgeon 맵 검증용 플랫포머. 사람 조작은 기본으로 Mario AI Framework(사람 플레이 버전)와 같은 연속 물리(ArcadeSim)이고,
+    /// M 키로 생성기의 플랫포머 이동 규칙(걷기, 낙하, 점프 궤적 2개)을 칸 단위로 그대로 따르는 조작(PlayerSim)으로 바꿀 수 있다. 봇과 분석은 늘 칸 단위 규칙.
     /// 씬에 이 컴포넌트 하나만 있으면 된다(카메라가 없으면 만든다). 검증 씬은 Assets/SturgeonGame/Scenes/SturgeonValidation.unity.</summary>
     public sealed class GameController : MonoBehaviour
     {
@@ -23,6 +24,8 @@ namespace SturgeonGame
         public string extraMapsFolder = "";
 
         [Header("조작")]
+        [Tooltip("켜면 Mario AI(사람 플레이 버전)와 같은 물리: 가속과 관성, 누르는 만큼 높아지는 점프, 걷는 적, 대포 총알. 끄면 칸 단위 Sturgeon 규칙 조작. M 키로 바꾼다.")]
+        public bool arcadeControls = true;
         [Tooltip("사람이 할 때 한 칸 움직이는 시간(초)")]
         public float tickSeconds = 0.1f;
         [Tooltip("봇 재생에서 한 칸 움직이는 시간(초)")]
@@ -49,6 +52,11 @@ namespace SturgeonGame
         float tickTimer, playStarted;
         bool jumpBuffered, logged;
         int shownTrail, shownEvents;
+
+        ArcadeSim arcade;
+        float arcadeTimer;
+        ArcadeInput tapped;   // 지난 틱 뒤에 눌렀던 키. 한 틱보다 짧게 톡 친 키도 잃지 않는다(MarioHuman의 Agent와 같다)
+        readonly Dictionary<int, SpriteRenderer> actorViews = new Dictionary<int, SpriteRenderer>();
 
         RunResult playback;
         int playbackIndex;
@@ -156,7 +164,21 @@ namespace SturgeonGame
             jumpBuffered = false;
             tickTimer = 0;
             playStarted = Time.time;
-            status = "← → 걷기, Space 점프(방향 없이: 높이 점프, 방향과 함께: 멀리 점프, 길게 누를수록 궤적 끝까지)";
+            actorViews.Clear();
+            arcadeTimer = 0;
+            tapped = default;
+            if (arcadeControls)
+            {
+                FollowCamera(true);
+                arcade = new ArcadeSim(level, enemiesHurt) { ViewHalfTiles = ViewHalfTiles() };
+                view.SetPlayerPixel(arcade.X, arcade.Y, false);
+                status = "← → 이동, S·Space·Z·↑ 점프(길게 누를수록 높이), A·Shift·X 달리기";
+            }
+            else
+            {
+                arcade = null;
+                status = "← → 걷기, Space 점프(방향 없이: 높이 점프, 방향과 함께: 멀리 점프, 길게 누를수록 궤적 끝까지)";
+            }
             FollowCamera(true);
         }
 
@@ -171,8 +193,9 @@ namespace SturgeonGame
             var kb = Keyboard.current;
             if (kb != null) HandleKeys(kb);
             if (playback != null) StepPlayback();
+            else if (arcade != null) StepArcade(kb);
             else if (kb != null) StepHuman(kb);
-            FollowCamera(false);
+            FollowCamera(arcade != null && playback == null);
         }
 
         void HandleKeys(Keyboard kb)
@@ -186,6 +209,7 @@ namespace SturgeonGame
             if (kb.digit4Key.wasPressedThisFrame) Analyze();
             if (kb.digit5Key.wasPressedThisFrame) CheckPicture(null);
             if (kb.eKey.wasPressedThisFrame) { enemiesHurt = !enemiesHurt; Restart(); }
+            if (kb.mKey.wasPressedThisFrame) { arcadeControls = !arcadeControls; Restart(); }
             if (kb.fKey.wasPressedThisFrame) { showMarkers = !showMarkers; view.SetMarkersVisible(showMarkers); }
             if (kb.gKey.wasPressedThisFrame) { showGeneratorPath = !showGeneratorPath; view.ShowGeneratorPath(PathToShow(), showGeneratorPath); }
             if (kb.tKey.wasPressedThisFrame) { showTrail = !showTrail; view.SetTrailVisible(showTrail); }
@@ -212,6 +236,97 @@ namespace SturgeonGame
                 logged = true;
                 string file = RunLog.Append(level, sim, "human", enemiesHurt, Time.time - playStarted);
                 status = $"{EndText(sim)}  R 다시, N 다음 맵.  기록: {file}";
+            }
+        }
+
+        // ---- Mario AI 물리 조작
+
+        float ViewHalfTiles() => cam != null ? cam.orthographicSize * cam.aspect : 8;
+
+        static ArcadeInput ReadArcade(Keyboard kb, bool pressedThisFrame)
+        {
+            bool Key(UnityEngine.InputSystem.Controls.KeyControl key) => key != null && (pressedThisFrame ? key.wasPressedThisFrame : key.isPressed);
+            return new ArcadeInput
+            {
+                Left = Key(kb.leftArrowKey),
+                Right = Key(kb.rightArrowKey),
+                Down = Key(kb.downArrowKey),
+                Jump = Key(kb.sKey) || Key(kb.spaceKey) || Key(kb.zKey) || Key(kb.upArrowKey),
+                Run = Key(kb.aKey) || Key(kb.leftShiftKey) || Key(kb.rightShiftKey) || Key(kb.xKey),
+            };
+        }
+
+        static ArcadeInput Or(ArcadeInput a, ArcadeInput b) => new ArcadeInput
+        {
+            Left = a.Left || b.Left, Right = a.Right || b.Right, Down = a.Down || b.Down, Jump = a.Jump || b.Jump, Run = a.Run || b.Run,
+        };
+
+        void StepArcade(Keyboard kb)
+        {
+            var held = kb != null ? ReadArcade(kb, false) : default;
+            if (kb != null) tapped = Or(tapped, ReadArcade(kb, true));
+            const float dt = 1f / ArcadeSim.TicksPerSecond;
+            arcadeTimer = Mathf.Min(arcadeTimer + Time.deltaTime, 0.25f);   // 멈췄다 돌아와도 한꺼번에 몰아서 돌지 않게
+            while (arcadeTimer >= dt && !arcade.IsOver)
+            {
+                arcadeTimer -= dt;
+                arcade.ViewHalfTiles = ViewHalfTiles();
+                arcade.Tick(Or(held, tapped));
+                tapped = default;
+            }
+            ShowArcade(arcade.IsOver ? 1 : arcadeTimer / dt);
+            if (arcade.IsOver && !logged)
+            {
+                logged = true;
+                string file = RunLog.AppendArcade(level, arcade, enemiesHurt, Time.time - playStarted);
+                status = $"{ArcadeEndText(arcade)}  R 다시, N 다음 맵.  기록: {file}";
+            }
+        }
+
+        /// <summary>틱 사이를 보간해서 그린다(물리는 초당 30틱, 화면은 그보다 자주).</summary>
+        void ShowArcade(float alpha)
+        {
+            view.SetPlayerPixel(Mathf.Lerp(arcade.PrevX, arcade.X, alpha), Mathf.Lerp(arcade.PrevY, arcade.Y, alpha), arcade.Facing < 0);
+            for (; shownTrail < arcade.Trail.Count; shownTrail++)
+                view.AddTrail(arcade.Trail[shownTrail], new Color(0.12f, 0.48f, 0.36f, 0.8f));
+            for (; shownEvents < arcade.Events.Count; shownEvents++)
+                if (arcade.Events[shownEvents].Type == GameEventType.Coin) view.ClearCell(arcade.Events[shownEvents].Cell);
+
+            var alive = new HashSet<int>();
+            foreach (var actor in arcade.Actors)
+            {
+                alive.Add(actor.Id);
+                if (!actorViews.TryGetValue(actor.Id, out var renderer))
+                {
+                    Sprite sprite;
+                    if (actor.Kind == ActorKind.Bullet) sprite = TileArt.Bullet();
+                    else
+                    {
+                        // 걷기 시작한 적은 맵 그림의 그 칸 그림을 그대로 들고 나가고, 칸은 하늘로 칠한다
+                        sprite = view.SpriteAt(actor.Origin) ?? TileArt.Fallback(Tiles.Enemy, TileKind.Enemy);
+                        view.ClearCell(actor.Origin);
+                    }
+                    renderer = view.AddActor($"{actor.Kind} {actor.Origin}", sprite);
+                    actorViews[actor.Id] = renderer;
+                }
+                renderer.transform.localPosition = view.PixelToWorld(Mathf.Lerp(actor.PrevX, actor.X, alpha), Mathf.Lerp(actor.PrevY, actor.Y, alpha));
+                if (actor.Kind == ActorKind.Bullet) renderer.flipX = actor.Facing < 0;
+            }
+            foreach (int id in actorViews.Keys.Where(id => !alive.Contains(id)).ToList())
+            {
+                if (actorViews[id] != null) Destroy(actorViews[id].gameObject);
+                actorViews.Remove(id);
+            }
+        }
+
+        static string ArcadeEndText(ArcadeSim a)
+        {
+            switch (a.Reason)
+            {
+                case EndReason.Goal: return $"클리어! {a.Ticks / (float)ArcadeSim.TicksPerSecond:0.0}초";
+                case EndReason.Pit: return "구멍에 빠짐";
+                case EndReason.Enemy: return $"적에게 닿음 {a.PlayerCell}";
+                default: return a.Reason.ToString();
             }
         }
 
@@ -251,6 +366,8 @@ namespace SturgeonGame
                     break;
             }
             sim = run.Sim;
+            arcade = null;
+            view.ClearTrail();
             playback = run;
             playbackIndex = 0;
             playbackTimer = 0;
@@ -411,13 +528,17 @@ namespace SturgeonGame
             GUILayout.Label($"{level.Name}  ({where})  {level.Cols}×{level.Rows}" +
                             (level.Seed.HasValue ? $"  seed {level.Seed}" : "") + (level.Difficulty.HasValue ? $"  난이도 {level.Difficulty}" : "") +
                             (level.HasPictures ? "  그림 있음" : "  그림 없음(단색)"), label);
-            GUILayout.Label($"이동 {sim.MoveLog.Count}  점프 {sim.Jumps}  동전 {sim.Coins}  밟은 적 {sim.Stomps}  블록 침 {sim.ItemHits}" +
-                            $"  적: {(enemiesHurt ? "해로움" : "지나감(생성기 규칙)")}" + (sim.RuleViolations > 0 ? $"  규칙 위반 {sim.RuleViolations}" : ""), small);
+            if (arcade != null)
+                GUILayout.Label($"Mario AI 조작  {arcade.Ticks / (float)ArcadeSim.TicksPerSecond:0.0}초  점프 {arcade.Jumps}  동전 {arcade.Coins}  밟은 적 {arcade.Stomps}  블록 침 {arcade.ItemHits}" +
+                                $"  적: {(enemiesHurt ? "움직이고 해로움" : "멈춰 있고 지나감(생성기 규칙)")}", small);
+            else
+                GUILayout.Label($"칸 단위 규칙 조작  이동 {sim.MoveLog.Count}  점프 {sim.Jumps}  동전 {sim.Coins}  밟은 적 {sim.Stomps}  블록 침 {sim.ItemHits}" +
+                                $"  적: {(enemiesHurt ? "해로움" : "지나감(생성기 규칙)")}" + (sim.RuleViolations > 0 ? $"  규칙 위반 {sim.RuleViolations}" : ""), small);
             GUILayout.Label(status, label);
-            GUILayout.Label("R 다시  N/B 다음·이전 맵  1 경로 재생  2 탐색 봇  3 노이즈 봇  4 분석  5 그림 비교  E 적 규칙  F 깃발  G 경로  T 발자국", small);
+            GUILayout.Label("R 다시  N/B 다음·이전 맵  M 조작 방식  1 경로 재생  2 탐색 봇  3 노이즈 봇  4 분석  5 그림 비교  E 적 규칙  F 깃발  G 경로  T 발자국", small);
             GUILayout.EndArea();
 
-            GUILayout.BeginArea(new Rect(Screen.width - 210, 10, 200, 380), box);
+            GUILayout.BeginArea(new Rect(Screen.width - 210, 10, 200, 400), box);
             if (GUILayout.Button("다시 시작 (R)", button)) Restart();
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("◀ 이전", button)) LoadFile(fileIndex - 1);
@@ -442,6 +563,8 @@ namespace SturgeonGame
             if (GUILayout.Button($"이 맵 분석 (4)", button)) Analyze();
             if (GUILayout.Button("그림 비교 (5)", button)) CheckPicture(null);
             GUILayout.Space(6);
+            bool arcadeToggle = GUILayout.Toggle(arcadeControls, " Mario AI 조작 (M)");
+            if (arcadeToggle != arcadeControls) { arcadeControls = arcadeToggle; Restart(); }
             bool hurt = GUILayout.Toggle(enemiesHurt, " 적이 해로움 (E)");
             if (hurt != enemiesHurt) { enemiesHurt = hurt; Restart(); }
             bool markers = GUILayout.Toggle(showMarkers, " 시작·끝 깃발 (F)");

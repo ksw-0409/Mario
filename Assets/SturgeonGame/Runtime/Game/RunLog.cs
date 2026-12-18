@@ -47,6 +47,38 @@ namespace SturgeonGame
                 ["mistakes"] = bot?.Mistakes,
                 ["trail"] = sim.Trail.Select(cell => new[] { cell.R, cell.C }).ToList(),
             };
+            return Write(record);
+        }
+
+        /// <summary>Mario AI 물리 조작으로 한 판.</summary>
+        public static string AppendArcade(Level level, ArcadeSim sim, bool enemiesHurt, float seconds)
+        {
+            var end = sim.PlayerCell;
+            var record = new Dictionary<string, object>
+            {
+                ["time"] = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
+                ["map"] = level.Name,
+                ["seed"] = level.Seed,
+                ["difficulty"] = level.Difficulty,
+                ["params"] = level.Params,
+                ["player"] = "human:arcade",
+                ["enemiesHurt"] = enemiesHurt,
+                ["cleared"] = sim.Phase == Phase.Clear,
+                ["reason"] = sim.Reason.ToString(),
+                ["end"] = new[] { end.R, end.C },
+                ["seconds"] = Math.Round(seconds, 2),
+                ["ticks"] = sim.Ticks,
+                ["jumps"] = sim.Jumps,
+                ["coins"] = sim.Coins,
+                ["stomps"] = sim.Stomps,
+                ["itemHits"] = sim.ItemHits,
+                ["trail"] = sim.Trail.Select(cell => new[] { cell.R, cell.C }).ToList(),
+            };
+            return Write(record);
+        }
+
+        static string Write(Dictionary<string, object> record)
+        {
             string path = Path.Combine(Folder, "plays.jsonl");
             File.AppendAllText(path, MiniJson.Serialize(record) + "\n");
             return path;
