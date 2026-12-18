@@ -6,6 +6,7 @@ using System.Text;
 using SturgeonGame.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Tilemaps;
 
 namespace SturgeonGame
 {
@@ -22,6 +23,9 @@ namespace SturgeonGame
         public string mapsFolder = "SturgeonMaps";
         [Tooltip("추가로 읽을 폴더(절대 경로). 예: C:\\Myproject\\ai_sturgeon\\output. 에디터에서는 프로젝트의 SturgeonMaps 폴더도 늘 읽는다.")]
         public string extraMapsFolder = "";
+
+        [Tooltip("맵 자동 배치 툴로 씬에 깐 맵. 비워 두면 씬에서 찾는다. 있으면 그 맵부터(그 그림 그대로) 플레이한다.")]
+        public PlacedMap placedMap;
 
         [Header("조작")]
         [Tooltip("켜면 Mario AI(사람 플레이 버전)와 같은 물리: 가속과 관성, 누르는 만큼 높아지는 점프, 걷는 적, 대포 총알. 끄면 칸 단위 Sturgeon 규칙 조작. M 키로 바꾼다.")]
@@ -45,6 +49,8 @@ namespace SturgeonGame
         readonly List<string> files = new List<string>();
         int fileIndex = -1;
         Level level;
+        Tilemap borrowedPictures;   // 씬에 배치한 맵을 플레이할 때 그 맵의 그림 Tilemap
+        const string PlacedEntry = "\u0001scene";   // files 안에서 "씬에 배치한 맵"을 가리키는 자리
         PlayerSim sim;
         LevelView view;
         Camera cam;
@@ -94,6 +100,17 @@ namespace SturgeonGame
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = TileArt.Background;
             view = new GameObject("Level").AddComponent<LevelView>();
+#if UNITY_2023_1_OR_NEWER
+            if (placedMap == null) placedMap = FindFirstObjectByType<PlacedMap>();
+#else
+            if (placedMap == null) placedMap = FindObjectOfType<PlacedMap>();
+#endif
+            if (placedMap != null && placedMap.Level == null) placedMap = null;
+            if (placedMap != null)
+            {
+                // 배치한 맵 자리에 게임이 같은 그림을 다시 그리므로, 배치한 맵은 플레이하는 동안 안 보이게 한다(Play를 끄면 돌아온다)
+                foreach (var renderer in placedMap.GetComponentsInChildren<Renderer>()) renderer.enabled = false;
+            }
             RefreshFiles();
             string wanted = PlayerPrefs.GetString(StartMapKey, "");
             PlayerPrefs.DeleteKey(StartMapKey);
@@ -104,7 +121,7 @@ namespace SturgeonGame
                 first = files.Count - 1;
             }
             if (files.Count > 0) LoadFile(Math.Max(0, first));
-            else LoadLevel(Level.Load(DemoMap, "demo (ai_sturgeon seed 1)"), "맵 폴더가 비어 있어 예시 맵을 불러왔습니다.");
+            else { borrowedPictures = null; LoadLevel(Level.Load(DemoMap, "demo (ai_sturgeon seed 1)"), "맵 폴더가 비어 있어 예시 맵을 불러왔습니다."); }
         }
 
         // ---- 맵 목록
@@ -114,6 +131,7 @@ namespace SturgeonGame
         void RefreshFiles()
         {
             files.Clear();
+            if (placedMap != null) files.Add(PlacedEntry);
             // 에디터에서는 프로젝트 폴더의 SturgeonMaps(Tools/sturgeon_export.py 기본 저장 위치, Assets 밖이라 빌드에 안 들어감)도 읽는다
             string projectMaps = Application.isEditor ? Path.GetFullPath(Path.Combine(Application.dataPath, "..", "SturgeonMaps")) : null;
             foreach (string folder in new[] { MapsPath, projectMaps, extraMapsFolder })
@@ -130,6 +148,15 @@ namespace SturgeonGame
             if (files.Count == 0) return;
             fileIndex = (index % files.Count + files.Count) % files.Count;
             string path = files[fileIndex];
+            if (path == PlacedEntry)
+            {
+                var placed = Level.FromJson(placedMap.mapJson);
+                placed.Name = $"씬: {placedMap.gameObject.name}";
+                borrowedPictures = placedMap.pictures;
+                LoadLevel(placed, "");
+                return;
+            }
+            borrowedPictures = null;
             try
             {
                 LoadLevel(Level.Load(File.ReadAllText(path), Path.GetFileName(path)), "");
@@ -155,7 +182,7 @@ namespace SturgeonGame
         {
             playback = null;
             sim = new PlayerSim(level, enemiesHurt);
-            view.Build(level, showMarkers);
+            view.Build(level, showMarkers, borrowedPictures);
             view.ShowGeneratorPath(PathToShow(), showGeneratorPath);
             view.SetTrailVisible(showTrail);
             shownTrail = 1;
@@ -527,7 +554,7 @@ namespace SturgeonGame
             string where = files.Count > 0 && fileIndex >= 0 ? $"{fileIndex + 1}/{files.Count}" : "예시";
             GUILayout.Label($"{level.Name}  ({where})  {level.Cols}×{level.Rows}" +
                             (level.Seed.HasValue ? $"  seed {level.Seed}" : "") + (level.Difficulty.HasValue ? $"  난이도 {level.Difficulty}" : "") +
-                            (level.HasPictures ? "  그림 있음" : "  그림 없음(단색)"), label);
+                            (borrowedPictures != null ? "  그림: 씬에 배치한 맵" : level.HasPictures ? "  그림 있음" : "  그림 없음(단색)"), label);
             if (arcade != null)
                 GUILayout.Label($"Mario AI 조작  {arcade.Ticks / (float)ArcadeSim.TicksPerSecond:0.0}초  점프 {arcade.Jumps}  동전 {arcade.Coins}  밟은 적 {arcade.Stomps}  블록 침 {arcade.ItemHits}" +
                                 $"  적: {(enemiesHurt ? "움직이고 해로움" : "멈춰 있고 지나감(생성기 규칙)")}", small);

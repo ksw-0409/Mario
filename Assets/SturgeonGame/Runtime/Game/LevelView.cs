@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using SturgeonGame.Core;
 using UnityEngine;
+using UnityEngine.Tilemaps;
 
 namespace SturgeonGame
 {
@@ -19,16 +20,17 @@ namespace SturgeonGame
         readonly List<GameObject> markers = new List<GameObject>();
         Transform pathRoot, trailRoot, tileRoot, actorRoot;
         SpriteRenderer playerRenderer;
-        List<Sprite> pictures;
+        Sprite[,] cellPictures;   // 칸별 그림(tileset이나 씬에 배치한 Tilemap에서). null이면 단색 그림
         readonly List<Texture2D> pictureTextures = new List<Texture2D>();
-        int airPicture = -1;
+        Sprite airPicture;
         Material material;
 
         public IReadOnlyList<Texture2D> PictureTextures => pictureTextures;
 
         public static Vector3 CellCenter(Level level, Cell cell) => new Vector3(cell.C + 0.5f, level.Rows - 1 - cell.R + 0.5f, 0);
 
-        public void Build(Level level, bool showMarkers)
+        /// <summary>맵을 그린다. borrowed가 있으면(맵 자동 배치 툴로 씬에 깐 맵) 칸 그림을 그 Tilemap에서 가져온다.</summary>
+        public void Build(Level level, bool showMarkers, Tilemap borrowed = null)
         {
             Clear();
             Level = level;
@@ -39,13 +41,29 @@ namespace SturgeonGame
             actorRoot = Child("Actors");
 
             UsesPictures = false;
-            pictures = null;
+            cellPictures = null;
+            airPicture = null;
             pictureTextures.Clear();
-            if (level.HasPictures)
+            if (borrowed != null)
+            {
+                cellPictures = new Sprite[level.Rows, level.Cols];
+                for (int r = 0; r < level.Rows; r++)
+                    for (int c = 0; c < level.Cols; c++)
+                        cellPictures[r, c] = borrowed.GetSprite(new Vector3Int(c, level.Rows - 1 - r, 0));
+                UsesPictures = true;
+            }
+            else if (level.HasPictures)
             {
                 try
                 {
-                    pictures = TileArt.TilesetSprites(level, pictureTextures);
+                    var pictures = TileArt.TilesetSprites(level, pictureTextures);
+                    cellPictures = new Sprite[level.Rows, level.Cols];
+                    for (int r = 0; r < level.Rows; r++)
+                        for (int c = 0; c < level.Cols; c++)
+                        {
+                            int index = level.Images[r, c];
+                            cellPictures[r, c] = index >= 0 && index < pictures.Count ? pictures[index] : null;
+                        }
                     UsesPictures = true;
                 }
                 catch (System.Exception err)
@@ -56,15 +74,15 @@ namespace SturgeonGame
             if (UsesPictures)
             {
                 // 밟은 적 자리를 채울 하늘 그림: 빈 칸('-')에 가장 많이 쓰인 그림
-                var counts = new Dictionary<int, int>();
+                var counts = new Dictionary<Sprite, int>();
                 for (int r = 0; r < level.Rows; r++)
                     for (int c = 0; c < level.Cols; c++)
-                        if (level.Texts[r, c] == Tiles.Empty)
+                        if (level.Texts[r, c] == Tiles.Empty && cellPictures[r, c] != null)
                         {
-                            counts.TryGetValue(level.Images[r, c], out int n);
-                            counts[level.Images[r, c]] = n + 1;
+                            counts.TryGetValue(cellPictures[r, c], out int n);
+                            counts[cellPictures[r, c]] = n + 1;
                         }
-                airPicture = counts.Count == 0 ? -1 : counts.OrderByDescending(pair => pair.Value).First().Key;
+                airPicture = counts.Count == 0 ? null : counts.OrderByDescending(pair => pair.Value).First().Key;
             }
 
             cells = new SpriteRenderer[level.Rows, level.Cols];
@@ -96,10 +114,7 @@ namespace SturgeonGame
         {
             var renderer = cells[cell.R, cell.C];
             if (UsesPictures)
-            {
-                int index = Level.Images[cell.R, cell.C];
-                renderer.sprite = index >= 0 && index < pictures.Count ? pictures[index] : null;
-            }
+                renderer.sprite = cellPictures[cell.R, cell.C];
             else
             {
                 renderer.sprite = TileArt.Fallback(text, Level.KindOf(text));
@@ -113,8 +128,8 @@ namespace SturgeonGame
             var renderer = cells[cell.R, cell.C];
             if (!UsesPictures) { renderer.sprite = null; return; }
             // 바로 위 칸이 빈 칸이면 그 그림(하늘이 이어지게), 아니면 가장 흔한 하늘 그림
-            int index = cell.R > 0 && Level.Texts[cell.R - 1, cell.C] == Tiles.Empty ? Level.Images[cell.R - 1, cell.C] : airPicture;
-            renderer.sprite = index >= 0 && index < pictures.Count ? pictures[index] : null;
+            renderer.sprite = cell.R > 0 && Level.Texts[cell.R - 1, cell.C] == Tiles.Empty && cellPictures[cell.R - 1, cell.C] != null
+                ? cellPictures[cell.R - 1, cell.C] : airPicture;
         }
 
         public void SetPlayer(Cell cell)
