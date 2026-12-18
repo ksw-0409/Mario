@@ -37,6 +37,10 @@ namespace SturgeonGame
         [Tooltip("켜면 적에게 옆·아래에서 닿으면 죽고 위에서 떨어지면 밟는다. 끄면 생성기처럼 적을 지나간다.")]
         public bool enemiesHurt = true;
 
+        [Tooltip("플레이어 그림 시트(16×16 칸을 가로로 이은 PNG). StreamingAssets 기준 상대 경로나 절대 경로. 없으면 기본 그림. " +
+                 "Mario AI의 smallmariosheet.png를 쓰려면 StreamingAssets/LocalArt/에 두세요(그 폴더는 깃에 안 올라갑니다).")]
+        public string playerSheet = "LocalArt/smallmariosheet.png";
+
         [Header("자동 플레이")]
         [Range(0, 1)] public float noiseRate = 0.15f;
         public int noiseTrials = 100;
@@ -59,6 +63,7 @@ namespace SturgeonGame
         bool jumpBuffered, logged;
         int shownTrail, shownEvents;
 
+        List<Sprite> playerFrames;
         ArcadeSim arcade;
         float arcadeTimer;
         ArcadeInput tapped;   // 지난 틱 뒤에 눌렀던 키. 한 틱보다 짧게 톡 친 키도 잃지 않는다(MarioHuman의 Agent와 같다)
@@ -69,6 +74,9 @@ namespace SturgeonGame
         float playbackTimer;
 
         string status = "", report = "";
+        // 화면 설명창과 메뉴창을 접어 두기(H 키). Play를 다시 해도 기억한다
+        const string InfoOpenKey = "Sturgeon.Game.InfoOpen", MenuOpenKey = "Sturgeon.Game.MenuOpen";
+        bool infoOpen = true, menuOpen = true;
         Vector2 reportScroll;
         GUIStyle box, label, small, button;
 
@@ -100,6 +108,8 @@ namespace SturgeonGame
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = TileArt.Background;
             view = new GameObject("Level").AddComponent<LevelView>();
+            infoOpen = PlayerPrefs.GetInt(InfoOpenKey, 1) == 1;
+            menuOpen = PlayerPrefs.GetInt(MenuOpenKey, 1) == 1;
 #if UNITY_2023_1_OR_NEWER
             if (placedMap == null) placedMap = FindFirstObjectByType<PlacedMap>();
 #else
@@ -183,6 +193,8 @@ namespace SturgeonGame
             playback = null;
             sim = new PlayerSim(level, enemiesHurt);
             view.Build(level, showMarkers, borrowedPictures);
+            playerFrames ??= TileArt.SheetFrames(Path.IsPathRooted(playerSheet) ? playerSheet : Path.Combine(Application.streamingAssetsPath, playerSheet), 16) ?? new List<Sprite>();
+            view.SetPlayerFrames(playerFrames);
             view.ShowGeneratorPath(PathToShow(), showGeneratorPath);
             view.SetTrailVisible(showTrail);
             shownTrail = 1;
@@ -237,6 +249,7 @@ namespace SturgeonGame
             if (kb.digit5Key.wasPressedThisFrame) CheckPicture(null);
             if (kb.eKey.wasPressedThisFrame) { enemiesHurt = !enemiesHurt; Restart(); }
             if (kb.mKey.wasPressedThisFrame) { arcadeControls = !arcadeControls; Restart(); }
+            if (kb.hKey.wasPressedThisFrame) { bool open = !(infoOpen || menuOpen); SetPanels(open, open); }
             if (kb.fKey.wasPressedThisFrame) { showMarkers = !showMarkers; view.SetMarkersVisible(showMarkers); }
             if (kb.gKey.wasPressedThisFrame) { showGeneratorPath = !showGeneratorPath; view.ShowGeneratorPath(PathToShow(), showGeneratorPath); }
             if (kb.tKey.wasPressedThisFrame) { showTrail = !showTrail; view.SetTrailVisible(showTrail); }
@@ -313,7 +326,7 @@ namespace SturgeonGame
         /// <summary>틱 사이를 보간해서 그린다(물리는 초당 30틱, 화면은 그보다 자주).</summary>
         void ShowArcade(float alpha)
         {
-            view.SetPlayerPixel(Mathf.Lerp(arcade.PrevX, arcade.X, alpha), Mathf.Lerp(arcade.PrevY, arcade.Y, alpha), arcade.Facing < 0);
+            view.SetPlayerPixel(Mathf.Lerp(arcade.PrevX, arcade.X, alpha), Mathf.Lerp(arcade.PrevY, arcade.Y, alpha), arcade.Facing < 0, arcade.Frame);
             for (; shownTrail < arcade.Trail.Count; shownTrail++)
                 view.AddTrail(arcade.Trail[shownTrail], new Color(0.12f, 0.48f, 0.36f, 0.8f));
             for (; shownEvents < arcade.Events.Count; shownEvents++)
@@ -539,6 +552,14 @@ namespace SturgeonGame
 
         // ---- 화면 글
 
+        void SetPanels(bool info, bool menu)
+        {
+            infoOpen = info;
+            menuOpen = menu;
+            PlayerPrefs.SetInt(InfoOpenKey, info ? 1 : 0);
+            PlayerPrefs.SetInt(MenuOpenKey, menu ? 1 : 0);
+        }
+
         void OnGUI()
         {
             if (level == null) return;
@@ -550,7 +571,36 @@ namespace SturgeonGame
                 button = new GUIStyle(GUI.skin.button) { fontSize = 13 };
             }
 
-            GUILayout.BeginArea(new Rect(10, 10, Mathf.Min(560, Screen.width - 230), 170), box);
+            if (infoOpen) InfoPanel(); else InfoBar();
+            if (menuOpen) MenuPanel();
+            else if (GUI.Button(new Rect(Screen.width - 110, 10, 100, 26), "메뉴 ▾", button)) SetPanels(infoOpen, true);
+
+            if (!string.IsNullOrEmpty(report))
+            {
+                var area = new Rect(10, Screen.height - 200, Screen.width - 20, 190);
+                GUILayout.BeginArea(area, box);
+                reportScroll = GUILayout.BeginScrollView(reportScroll);
+                GUILayout.Label(report, small);
+                GUILayout.EndScrollView();
+                if (GUILayout.Button("닫기", button, GUILayout.Width(80))) report = "";
+                GUILayout.EndArea();
+            }
+        }
+
+        /// <summary>접힌 설명창: 한 줄에 맵 이름과(판이 끝났으면) 결과만.</summary>
+        void InfoBar()
+        {
+            var rect = new Rect(10, 10, Mathf.Min(560, Screen.width - 130), 30);
+            GUI.Box(rect, GUIContent.none, box);
+            if (GUI.Button(new Rect(rect.x + 4, rect.y + 4, 64, 22), "설명 ▾", button)) SetPanels(true, menuOpen);
+            bool over = arcade != null ? arcade.IsOver : sim != null && sim.IsOver;
+            GUI.Label(new Rect(rect.x + 74, rect.y + 6, rect.width - 80, 22), over ? $"{level.Name}  {status}" : level.Name, small);
+        }
+
+        void InfoPanel()
+        {
+            var rect = new Rect(10, 10, Mathf.Min(560, Screen.width - 230), 170);
+            GUILayout.BeginArea(rect, box);
             string where = files.Count > 0 && fileIndex >= 0 ? $"{fileIndex + 1}/{files.Count}" : "예시";
             GUILayout.Label($"{level.Name}  ({where})  {level.Cols}×{level.Rows}" +
                             (level.Seed.HasValue ? $"  seed {level.Seed}" : "") + (level.Difficulty.HasValue ? $"  난이도 {level.Difficulty}" : "") +
@@ -562,10 +612,19 @@ namespace SturgeonGame
                 GUILayout.Label($"칸 단위 규칙 조작  이동 {sim.MoveLog.Count}  점프 {sim.Jumps}  동전 {sim.Coins}  밟은 적 {sim.Stomps}  블록 침 {sim.ItemHits}" +
                                 $"  적: {(enemiesHurt ? "해로움" : "지나감(생성기 규칙)")}" + (sim.RuleViolations > 0 ? $"  규칙 위반 {sim.RuleViolations}" : ""), small);
             GUILayout.Label(status, label);
-            GUILayout.Label("R 다시  N/B 다음·이전 맵  M 조작 방식  1 경로 재생  2 탐색 봇  3 노이즈 봇  4 분석  5 그림 비교  E 적 규칙  F 깃발  G 경로  T 발자국", small);
+            GUILayout.Label("R 다시  N/B 다음·이전 맵  M 조작 방식  H 창 접기  1 경로 재생  2 탐색 봇  3 노이즈 봇  4 분석  5 그림 비교  E 적 규칙  F 깃발  G 경로  T 발자국", small);
             GUILayout.EndArea();
+            if (GUI.Button(new Rect(rect.xMax - 30, rect.y + 4, 26, 20), new GUIContent("–", "설명창 접기 (H)"), button)) SetPanels(false, menuOpen);
+        }
 
-            GUILayout.BeginArea(new Rect(Screen.width - 210, 10, 200, 400), box);
+        void MenuPanel()
+        {
+            var rect = new Rect(Screen.width - 210, 10, 200, 430);
+            GUILayout.BeginArea(rect, box);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("메뉴", label);
+            if (GUILayout.Button(new GUIContent("–", "메뉴 접기 (H)"), button, GUILayout.Width(26))) SetPanels(infoOpen, false);
+            GUILayout.EndHorizontal();
             if (GUILayout.Button("다시 시작 (R)", button)) Restart();
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("◀ 이전", button)) LoadFile(fileIndex - 1);
@@ -601,17 +660,6 @@ namespace SturgeonGame
             bool trail = GUILayout.Toggle(showTrail, " 발자국 (T)");
             if (trail != showTrail) { showTrail = trail; view.SetTrailVisible(showTrail); }
             GUILayout.EndArea();
-
-            if (!string.IsNullOrEmpty(report))
-            {
-                var area = new Rect(10, Screen.height - 200, Screen.width - 20, 190);
-                GUILayout.BeginArea(area, box);
-                reportScroll = GUILayout.BeginScrollView(reportScroll);
-                GUILayout.Label(report, small);
-                GUILayout.EndScrollView();
-                if (GUILayout.Button("닫기", button, GUILayout.Width(80))) report = "";
-                GUILayout.EndArea();
-            }
         }
     }
 }

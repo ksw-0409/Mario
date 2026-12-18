@@ -97,6 +97,20 @@ namespace SturgeonGame
             return player;
         }
 
+        /// <summary>가로로 이어 붙인 그림 시트(PNG 파일)를 size×size 칸으로 잘라 스프라이트로. 없거나 못 읽으면 null.</summary>
+        public static List<Sprite> SheetFrames(string path, int size)
+        {
+            if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return null;
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!texture.LoadImage(System.IO.File.ReadAllBytes(path))) return null;
+            texture.filterMode = FilterMode.Point;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            var frames = new List<Sprite>();
+            for (int x = 0; x + size <= texture.width; x += size)
+                frames.Add(Sprite.Create(texture, new Rect(x, texture.height - size, size, size), new Vector2(0.5f, 0.5f), size, 0, SpriteMeshType.FullRect));
+            return frames;
+        }
+
         static Sprite bullet;
 
         /// <summary>대포 총알. 오른쪽을 본다(왼쪽으로 갈 때는 flipX).</summary>

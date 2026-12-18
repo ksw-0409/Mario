@@ -135,16 +135,29 @@ namespace SturgeonGame
         public void SetPlayer(Cell cell)
         {
             Player.localPosition = CellCenter(Level, cell);
-            if (playerRenderer != null) playerRenderer.flipX = false;
+            if (playerRenderer == null) return;
+            playerRenderer.flipX = false;
+            if (playerFrames != null && playerFrames.Count > 0) playerRenderer.sprite = playerFrames[0];
         }
 
         /// <summary>연속 물리 좌표(픽셀, 한 칸 16, y 아래로, 발밑 가운데)를 월드 좌표(1칸 = 1유닛, 그림 가운데)로.</summary>
         public Vector3 PixelToWorld(float x, float y) => new Vector3(x / ArcadeSim.Tile, Level.Rows - (y + 1) / ArcadeSim.Tile + 0.5f, 0);
 
-        public void SetPlayerPixel(float x, float y, bool faceLeft)
+        public void SetPlayerPixel(float x, float y, bool faceLeft, int frame = 0)
         {
             Player.localPosition = PixelToWorld(x, y);
-            if (playerRenderer != null) playerRenderer.flipX = faceLeft;
+            if (playerRenderer == null) return;
+            playerRenderer.flipX = faceLeft;
+            if (playerFrames != null && playerFrames.Count > 0) playerRenderer.sprite = playerFrames[Mathf.Clamp(frame, 0, playerFrames.Count - 1)];
+        }
+
+        List<Sprite> playerFrames;
+
+        /// <summary>플레이어 그림을 시트의 칸들로 바꾼다(0번이 서 있는 그림, 오른쪽을 봄). null이면 기본 그림.</summary>
+        public void SetPlayerFrames(List<Sprite> frames)
+        {
+            playerFrames = frames;
+            if (playerRenderer != null) playerRenderer.sprite = frames != null && frames.Count > 0 ? frames[0] : TileArt.Player();
         }
 
         /// <summary>칸에 지금 그려진 그림. 걷기 시작한 적의 그림으로 쓴다.</summary>

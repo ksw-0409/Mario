@@ -147,3 +147,7 @@ crashlytics-build.properties
 
 # Rider IDE settings
 /.idea/
+
+# 로컬 전용 그림(Mario AI 스프라이트 등). 저작권 그림이라 저장소에 올리지 않는다
+/[Aa]ssets/StreamingAssets/LocalArt/
+/[Aa]ssets/StreamingAssets/LocalArt.meta

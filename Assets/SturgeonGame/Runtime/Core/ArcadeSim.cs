@@ -62,6 +62,9 @@ namespace SturgeonGame.Core
         public Phase Phase { get; private set; } = Phase.Ground;
         public EndReason Reason { get; private set; }
         public int Ticks, Jumps, Coins, Stomps, ItemHits, Kills;
+        /// <summary>작은 마리오 그림 번호(smallmariosheet.png 16×16 칸). Mario.updateGraphics()와 같은 규칙: 0·1 걷기, 2·3 달리기, 4·5 점프, 7 방향 전환.</summary>
+        public int Frame;
+        float frameSpeed;
         public bool IsOver => Phase == Phase.Dead || Phase == Phase.Clear;
 
         bool mayJump, prevJumpKey;
@@ -106,6 +109,7 @@ namespace SturgeonGame.Core
 
             Spawn();
             UpdatePlayer();
+            UpdateFrame();
             if (IsOver) return;
             foreach (var actor in Actors.ToArray())
                 if (actor.Alive && Awake(actor)) UpdateActor(actor);
@@ -314,6 +318,17 @@ namespace SturgeonGame.Core
         {
             var cell = ClampCell(xTile, yTile);
             return cell.HasValue && !Board.IsOpen(cell.Value.R, cell.Value.C);
+        }
+
+        void UpdateFrame()
+        {
+            frameSpeed += Math.Abs(Xa) + 5;
+            if (Math.Abs(Xa) < 0.5f) frameSpeed = 0;
+            int frame = (int)(frameSpeed / 20) % 2;
+            if (Math.Abs(Xa) > 10) frame += 2;
+            if (!OnGround) frame = Math.Abs(Xa) > 10 ? 5 : 4;
+            if (OnGround && ((Facing == -1 && Xa > 1) || (Facing == 1 && Xa < -1))) frame = 7;
+            Frame = frame;
         }
 
         void CheckGoal()
