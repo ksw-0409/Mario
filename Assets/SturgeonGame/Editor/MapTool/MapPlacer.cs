@@ -124,7 +124,7 @@ namespace SturgeonGame.EditorTools.MapTool
         static Dictionary<int, TileBase> PictureTiles(Made made, string folder, Placed placed)
         {
             var sample = made.Sample;
-            string stem = Safe(Path.GetFileNameWithoutExtension(sample.ImageFile ?? ""));
+            string stem = Safe(Path.GetFileNameWithoutExtension(sample.Name ?? ""));
             string dir = $"{folder}/Tiles/{(stem.Length > 0 ? stem + "-" : "")}{Hash(sample.Tileset)}";
             placed.TileFolder = dir;
             EnsureFolder(dir);
