@@ -13,6 +13,9 @@ namespace SturgeonGame
     /// 씬에 이 컴포넌트 하나만 있으면 된다(카메라가 없으면 만든다). 메뉴 Sturgeon > 검증 씬 만들기로 씬을 만들 수 있다.</summary>
     public sealed class GameController : MonoBehaviour
     {
+        /// <summary>맵 자동 배치 툴의 "게임에서 해 보기"가 처음 열 맵 파일의 전체 경로를 여기에 적는다. 한 번 읽으면 지운다.</summary>
+        public const string StartMapKey = "Sturgeon.StartMap";
+
         [Header("맵")]
         [Tooltip("StreamingAssets 아래 폴더 이름, 또는 절대 경로. 이 폴더의 .json, .lvl을 차례로 불러온다.")]
         public string mapsFolder = "SturgeonMaps";
@@ -84,7 +87,15 @@ namespace SturgeonGame
             cam.backgroundColor = TileArt.Background;
             view = new GameObject("Level").AddComponent<LevelView>();
             RefreshFiles();
-            if (files.Count > 0) LoadFile(0);
+            string wanted = PlayerPrefs.GetString(StartMapKey, "");
+            PlayerPrefs.DeleteKey(StartMapKey);
+            int first = string.IsNullOrEmpty(wanted) ? -1 : files.FindIndex(path => string.Equals(Path.GetFullPath(path), Path.GetFullPath(wanted), StringComparison.OrdinalIgnoreCase));
+            if (first < 0 && !string.IsNullOrEmpty(wanted) && File.Exists(wanted))
+            {
+                files.Add(wanted);
+                first = files.Count - 1;
+            }
+            if (files.Count > 0) LoadFile(Math.Max(0, first));
             else LoadLevel(Level.Load(DemoMap, "demo (ai_sturgeon seed 1)"), "맵 폴더가 비어 있어 예시 맵을 불러왔습니다.");
         }
 

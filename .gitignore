@@ -141,3 +141,6 @@ crashlytics-build.properties
 /[Vv]alidation[Rr]esults/
 /SturgeonMaps/
 /Tools/
+# 맵 자동 배치 툴이 샘플 그림을 잘라 만든 타일(샘플이 닌텐도 그림이면 공개하지 않는다)
+/[Aa]ssets/SturgeonGenerated/
+/[Aa]ssets/SturgeonGenerated.meta
